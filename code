@@ -1,0 +1,1469 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, getDocs, serverTimestamp, runTransaction } from 'firebase/firestore';
+
+// --- CONFIGURATION & UTILITIES ---
+
+// Global variables provided by the execution environment
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Icons - Using simple SVG for a clean, single-file approach
+const IconHome = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>;
+const IconUsers = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>;
+const IconStar = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>;
+const IconBell = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18.36 17.64A9 9 0 1 0 5.64 5.64M3 21l2-2m14 2l-2-2"/></svg>;
+const IconBarChart = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" x2="12" y1="20" y2="10"/><line x1="18" x2="18" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="16"/></svg>;
+const IconSettings = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM12 22a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2h-.44a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2zM2 12.22v-.44a2 2 0 0 1 2-2h.44a2 2 0 0 1 2 2v.44a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM20 12.22v-.44a2 2 0 0 1 2-2h-.44a2 2 0 0 1-2 2v.44a2 2 0 0 1 2 2h.44a2 2 0 0 1-2-2zM7.76 7.76a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v3.76a2 2 0 0 0 2 2h.76a2 2 0 0 0 2-2zM16.24 16.24a2 2 0 0 0-2 2v.76a2 2 0 0 0 2 2h3.76a2 2 0 0 0 2-2v-3.76a2 2 0 0 0-2-2h-.76a2 2 0 0 0-2 2zM16.24 7.76a2 2 0 0 1 2-2v-.76a2 2 0 0 1 2-2h3.76a2 2 0 0 1 2 2v3.76a2 2 0 0 1-2 2h-.76a2 2 0 0 1-2-2zM7.76 16.24a2 2 0 0 0-2 2v.76a2 2 0 0 0-2 2H4a2 2 0 0 0-2-2v-3.76a2 2 0 0 0 2-2h3.76a2 2 0 0 0 2 2z"/></svg>;
+const IconEdit = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>;
+const IconTrash = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
+const IconX = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>;
+const IconPlus = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>;
+const IconCheck = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>;
+const IconLogOut = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>;
+const IconLock = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
+const IconKey = (props) => <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 20L19 11M22 14v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8"/><circle cx="15" cy="11" r="4"/><path d="M15 7h.01"/></svg>;
+
+
+// Custom Modal Component
+const Modal = ({ isOpen, onClose, title, children }) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 backdrop-blur-sm bg-charcoal bg-opacity-10 z-50 flex items-center justify-center p-4">
+            <div className="bg-cream rounded-soft shadow-soft w-full max-w-md max-h-[90vh] overflow-y-auto border border-gray-200 border-opacity-30">
+                <div className="flex justify-between items-center p-6 border-b border-gray-200 border-opacity-30">
+                    <h2 className="text-xl font-poppins-semibold text-charcoal">{title}</h2>
+                    <button onClick={onClose} className="text-gray-500 hover:text-orange transition"><IconX className="w-6 h-6"/></button>
+                </div>
+                <div className="p-6">
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// --- CORE APPLICATION COMPONENT ---
+
+const App = () => {
+    // --- School Name Constants ---
+    const SCHOOL_NAME = 'SHAH J.C & J.C SHRESHTHI VIDHYASANKUL';
+    const SHORT_SCHOOL_NAME = 'SHAH J.C & J.C SHRESHTHI';
+    const SCHOOL_ACRONYM = 'SJ';
+
+    // --- State Management ---
+    const [db, setDb] = useState(null);
+    const [auth, setAuth] = useState(null);
+    const [userId, setUserId] = useState(null);
+    const [isAuthReady, setIsAuthReady] = useState(false);
+    
+    // Auth States
+    const [isAdmin, setIsAdmin] = useState(false);
+    const [isStudentLoggedIn, setIsStudentLoggedIn] = useState(false);
+
+    const [currentView, setCurrentView] = useState('Dashboard');
+    const [students, setStudents] = useState([]);
+    const [notices, setNotices] = useState([]);
+    const [achievements, setAchievements] = useState([]);
+    const [poll, setPoll] = useState(null);
+    const [studentCredentials, setStudentCredentials] = useState([]); // New state for student credentials
+
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+
+    // --- Firebase Initialization and Auth ---
+    useEffect(() => {
+        try {
+            const app = initializeApp(firebaseConfig);
+            const firestore = getFirestore(app);
+            const userAuth = getAuth(app);
+            setDb(firestore);
+            setAuth(userAuth);
+            console.log("Firebase Initialized.");
+
+            // Handle Authentication State
+            const unsubscribe = onAuthStateChanged(userAuth, async (user) => {
+                if (user) {
+                    setUserId(user.uid);
+                    console.log("User signed in with UID:", user.uid);
+                } else {
+                    // Sign in with custom token or anonymously
+                    try {
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(userAuth, initialAuthToken);
+                        } else {
+                            await signInAnonymously(userAuth);
+                        }
+                    } catch (e) {
+                        console.error("Auth sign-in failed:", e);
+                        setError("Authentication failed.");
+                    }
+                }
+                setIsAuthReady(true);
+            });
+
+            return () => unsubscribe();
+        } catch (e) {
+            console.error("Failed to initialize Firebase:", e);
+            setError("Failed to initialize Firebase services.");
+        }
+    }, []);
+
+    // --- Firestore Data Fetching (Real-time Listeners) ---
+    useEffect(() => {
+        if (!db || !isAuthReady) return;
+
+        const baseCollectionPath = `artifacts/${appId}/public/data`;
+        const listeners = [];
+
+        // 1. Students Listener
+        const studentsRef = collection(db, `${baseCollectionPath}/students`);
+        listeners.push(onSnapshot(studentsRef, (snapshot) => {
+            const studentList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setStudents(studentList);
+            console.log("Students data updated.");
+        }, (e) => {
+            console.error("Error fetching students:", e);
+            setError("Error fetching students data.");
+        }));
+
+        // 2. Notices Listener
+        const noticesRef = collection(db, `${baseCollectionPath}/notices`);
+        listeners.push(onSnapshot(noticesRef, (snapshot) => {
+            const noticeList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            noticeList.sort((a, b) => (b.date?.seconds || 0) - (a.date?.seconds || 0));
+            setNotices(noticeList);
+            console.log("Notices data updated.");
+        }, (e) => {
+            console.error("Error fetching notices:", e);
+            setError("Error fetching notices data.");
+        }));
+
+        // 3. Achievements Listener
+        const achievementsRef = collection(db, `${baseCollectionPath}/achievements`);
+        listeners.push(onSnapshot(achievementsRef, (snapshot) => {
+            const achievementList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            achievementList.sort((a, b) => (b.date?.seconds || 0) - (a.date?.seconds || 0));
+            setAchievements(achievementList);
+            console.log("Achievements data updated.");
+        }, (e) => {
+            console.error("Error fetching achievements:", e);
+            setError("Error fetching achievements data.");
+        }));
+
+        // 4. Poll Listener
+        const pollDocRef = doc(db, `${baseCollectionPath}/poll/current`);
+        listeners.push(onSnapshot(pollDocRef, (docSnapshot) => {
+            if (docSnapshot.exists()) {
+                setPoll({ id: docSnapshot.id, ...docSnapshot.data() });
+                console.log("Poll data updated.");
+            } else {
+                setPoll(null);
+                console.log("No current poll found.");
+            }
+        }, (e) => {
+            console.error("Error fetching poll:", e);
+            setError("Error fetching poll data.");
+        }));
+
+        // 5. Student Credentials Listener (NEW)
+        const studentCredsRef = collection(db, `${baseCollectionPath}/student_credentials`);
+        listeners.push(onSnapshot(studentCredsRef, (snapshot) => {
+            const creds = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setStudentCredentials(creds);
+            console.log("Student credentials updated.");
+        }, (e) => {
+            console.error("Error fetching student credentials:", e);
+            setError("Error fetching user credentials data.");
+        }));
+
+
+        return () => listeners.forEach(unsub => unsub());
+
+    }, [db, isAuthReady, appId]);
+
+    // --- CRUD Operations ---
+
+    const crud = useCallback((collectionName) => {
+        const baseCollectionPath = `artifacts/${appId}/public/data`;
+        const ref = collection(db, `${baseCollectionPath}/${collectionName}`);
+
+        const addData = async (data) => {
+            if (!db) { setError("Database not ready."); return; }
+            setLoading(true);
+            try {
+                // Add server timestamp for notices/achievements/credentials
+                const dataWithDate = (collectionName === 'notices' || collectionName === 'achievements' || collectionName === 'student_credentials')
+                    ? { ...data, date: serverTimestamp() } : data;
+                await addDoc(ref, dataWithDate);
+                setLoading(false);
+                return true;
+            } catch (e) {
+                console.error(`Error adding ${collectionName}:`, e);
+                setError(`Failed to add ${collectionName}.`);
+                setLoading(false);
+                return false;
+            }
+        };
+
+        const updateData = async (id, data) => {
+            if (!db) { setError("Database not ready."); return; }
+            setLoading(true);
+            try {
+                await updateDoc(doc(ref, id), data);
+                setLoading(false);
+                return true;
+            } catch (e) {
+                console.error(`Error updating ${collectionName}:`, e);
+                setError(`Failed to update ${collectionName}.`);
+                setLoading(false);
+                return false;
+            }
+        };
+
+        const deleteData = async (id) => {
+            if (!db) { setError("Database not ready."); return; }
+            setLoading(true);
+            try {
+                await deleteDoc(doc(ref, id));
+                setLoading(false);
+                return true;
+            } catch (e) {
+                console.error(`Error deleting ${collectionName}:`, e);
+                setError(`Failed to delete ${collectionName}.`);
+                setLoading(false);
+                return false;
+            }
+        };
+
+        return { addData, updateData, deleteData };
+    }, [db, appId]);
+
+    // --- Authentication Handlers ---
+
+    const handleAdminLogin = (email, password) => {
+        // Expected credentials are hardcoded here, visible only in the code logic.
+        const EXPECTED_EMAIL = 'admin@school.com';
+        const EXPECTED_PASSWORD = 'arman@687';
+
+        if (email === EXPECTED_EMAIL && password === EXPECTED_PASSWORD) {
+            setIsAdmin(true);
+            setIsStudentLoggedIn(false); // Admin login trumps student login
+            setCurrentView('Admin Panel');
+            setError(null);
+        } else {
+            setError("Invalid admin credentials.");
+        }
+    };
+
+    const handleAdminLogout = () => {
+        setIsAdmin(false);
+        setCurrentView('Dashboard'); // Go back to student view (or login screen)
+    };
+    
+    const handleStudentLogin = (username, password) => {
+        const user = studentCredentials.find(
+            (cred) => cred.username === username && cred.password === password
+        );
+
+        if (user) {
+            setIsStudentLoggedIn(true);
+            setIsAdmin(false);
+            setCurrentView('Dashboard');
+            setError(null);
+        } else {
+            setError("Invalid username or password.");
+        }
+    };
+
+    const handleStudentLogout = () => {
+        setIsStudentLoggedIn(false);
+        setCurrentView('Dashboard');
+    };
+
+
+    // --- Utility Functions for Data Stats ---
+    const totalStudents = students.length;
+    const totalBoys = students.filter(s => s.gender === 'Boy').length;
+    const totalGirls = students.filter(s => s.gender === 'Girl').length;
+    const stats = { totalStudents, totalBoys, totalGirls };
+
+    // --- Reusable Components (Modal, Forms, etc.) ---
+
+    const ConfirmationModal = ({ isOpen, onClose, onConfirm, itemType }) => (
+        <Modal isOpen={isOpen} onClose={onClose} title={`Confirm Delete ${itemType}`}>
+            <p className="mb-4 text-gray-700">Are you sure you want to delete this {itemType}? This action cannot be undone.</p>
+            <div className="flex justify-end space-x-4">
+                <button onClick={onClose} className="btn-secondary">Cancel</button>
+                <button onClick={onConfirm} className="btn-danger">Delete</button>
+            </div>
+        </Modal>
+    );
+
+    const StudentForm = ({ student = null, onClose }) => {
+        const isEdit = !!student;
+        const [name, setName] = useState(student?.name || '');
+        const [sClass, setSClass] = useState(student?.sClass || '');
+        const [gender, setGender] = useState(student?.gender || 'Boy');
+        const [rollNumber, setRollNumber] = useState(student?.rollNumber || '');
+        const { addData, updateData } = crud('students');
+
+        const handleSubmit = async (e) => {
+            e.preventDefault();
+            const data = { name, sClass, gender, rollNumber: parseInt(rollNumber, 10) || 0 };
+            const success = isEdit ? await updateData(student.id, data) : await addData(data);
+            if (success) onClose();
+        };
+
+        return (
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <Input label="Name" value={name} onChange={setName} required />
+                <Input label="Class" value={sClass} onChange={setSClass} required />
+                <Input label="Roll Number" type="number" value={rollNumber} onChange={setRollNumber} required />
+                <Select label="Gender" value={gender} onChange={setGender} options={['Boy', 'Girl']} />
+                <div className="flex justify-end space-x-4 pt-4">
+                    <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                    <button type="submit" className="btn-primary" disabled={loading}>
+                        {loading ? 'Saving...' : isEdit ? 'Update Student' : 'Add Student'}
+                    </button>
+                </div>
+            </form>
+        );
+    };
+
+    const NoticeForm = ({ notice = null, onClose }) => {
+        const isEdit = !!notice;
+        const [title, setTitle] = useState(notice?.title || '');
+        const [description, setDescription] = useState(notice?.description || '');
+        const { addData, updateData } = crud('notices');
+
+        const handleSubmit = async (e) => {
+            e.preventDefault();
+            const data = { title, description };
+            const success = isEdit ? await updateData(notice.id, data) : await addData(data);
+            if (success) onClose();
+        };
+
+        return (
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <Input label="Title" value={title} onChange={setTitle} required />
+                <Textarea label="Description" value={description} onChange={setDescription} required />
+                <div className="flex justify-end space-x-4 pt-4">
+                    <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                    <button type="submit" className="btn-primary" disabled={loading}>
+                        {loading ? 'Saving...' : isEdit ? 'Update Notice' : 'Add Notice'}
+                    </button>
+                </div>
+            </form>
+        );
+    };
+
+    const AchievementForm = ({ achievement = null, onClose }) => {
+        const isEdit = !!achievement;
+        const [title, setTitle] = useState(achievement?.title || '');
+        const [description, setDescription] = useState(achievement?.description || '');
+        const [imageUrl, setImageUrl] = useState(achievement?.imageUrl || '');
+        const { addData, updateData } = crud('achievements');
+
+        const handleSubmit = async (e) => {
+            e.preventDefault();
+            const data = { title, description, imageUrl };
+            const success = isEdit ? await updateData(achievement.id, data) : await addData(data);
+            if (success) onClose();
+        };
+
+        return (
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <Input label="Title" value={title} onChange={setTitle} required />
+                <Textarea label="Description" value={description} onChange={setDescription} required />
+                <Input label="Image URL (Optional)" value={imageUrl} onChange={setImageUrl} />
+                <div className="flex justify-end space-x-4 pt-4">
+                    <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+                    <button type="submit" className="btn-primary" disabled={loading}>
+                        {loading ? 'Saving...' : isEdit ? 'Update Achievement' : 'Add Achievement'}
+                    </button>
+                </div>
+            </form>
+        );
+    };
+
+
+    // --- View Components ---
+
+    const DashboardView = () => {
+        const latestNotices = notices.slice(0, 3);
+        const latestAchievements = achievements.slice(0, 3);
+
+        const QuickLink = ({ title, icon, view }) => (
+            <button
+                onClick={() => setCurrentView(view)}
+                className="flex flex-col items-center justify-center p-6 bg-cream rounded-soft shadow-soft hover:shadow-lg transition transform duration-300 text-charcoal border-b-4 border-peach hover:border-orange"
+            >
+                {icon({ className: 'w-8 h-8 mb-2 stroke-2 text-orange' })}
+                <span className="text-sm font-inter-medium text-charcoal">{title}</span>
+            </button>
+        );
+
+        return (
+            <div className="space-y-8">
+                <h1 className="text-4xl font-poppins-semibold text-charcoal">{SCHOOL_NAME} Dashboard</h1>
+
+                {/* Stat Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                    <StatCard icon={<IconUsers className="w-8 h-8 text-orange stroke-2"/>} title="Total Students" value={stats.totalStudents} color="bg-peach" textColor="text-orange" />
+                    <StatCard icon={<IconUsers className="w-8 h-8 text-sky stroke-2"/>} title="Total Boys" value={stats.totalBoys} color="bg-sky" textColor="text-sky" />
+                    <StatCard icon={<IconUsers className="w-8 h-8 text-mint stroke-2"/>} title="Total Girls" value={stats.totalGirls} color="bg-mint" textColor="text-mint" />
+                </div>
+
+                {/* Quick Links */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+                    <QuickLink title="Polling Panel" icon={IconBarChart} view="Polling Panel" />
+                    <QuickLink title="Students List" icon={IconUsers} view="Students" />
+                    <QuickLink title="Achievements" icon={IconStar} view="Achievements" />
+                    <QuickLink title="Notice Board" icon={IconBell} view="Notice Board" />
+                </div>
+
+                {/* Notices & Achievements */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <DataPanel title="Notice Board" view="Notice Board" data={latestNotices} renderItem={(item) => (
+                        <div key={item.id} className="p-4 border-b border-gray-200 border-opacity-30 last:border-b-0 hover:bg-cream-light transition duration-150 rounded-lg">
+                            <h3 className="font-poppins-medium text-charcoal">{item.title}</h3>
+                            <p className="text-sm text-gray-600 truncate mt-1">{item.description}</p>
+                            <span className="text-xs text-gray-500 mt-2 block font-inter-regular">
+                                {item.date ? new Date(item.date.seconds * 1000).toLocaleDateString() : 'Loading...'}
+                            </span>
+                        </div>
+                    )} />
+
+                    <DataPanel title="Latest Achievements" view="Achievements" data={latestAchievements} renderItem={(item) => (
+                        <div key={item.id} className="p-4 border-b border-gray-200 border-opacity-30 last:border-b-0 flex space-x-4 items-center hover:bg-cream-light transition duration-150 rounded-lg">
+                            {item.imageUrl ? (
+                                <img
+                                    src={item.imageUrl}
+                                    alt={item.title}
+                                    className="w-12 h-12 object-cover rounded-xl shadow"
+                                    onError={(e) => {
+                                        e.target.onerror = null;
+                                        e.target.src = "https://placehold.co/100x100/C7D2FE/0F172A?text=⭐";
+                                    }}
+                                />
+                            ) : (
+                                <div className="w-12 h-12 bg-lavender text-charcoal rounded-xl flex items-center justify-center text-xl font-bold border border-lavender border-opacity-50">⭐</div>
+                            )}
+                            <div>
+                                <h3 className="font-poppins-medium text-charcoal">{item.title}</h3>
+                                <p className="text-sm text-gray-600 truncate">{item.description}</p>
+                            </div>
+                        </div>
+                    )} />
+                </div>
+            </div>
+        );
+    };
+
+    const StudentsView = () => {
+        const [isModalOpen, setIsModalOpen] = useState(false);
+        const [editingStudent, setEditingStudent] = useState(null);
+        const [filter, setFilter] = useState('All');
+        const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+        const [deletingId, setDeletingId] = useState(null);
+        const { deleteData } = crud('students');
+
+        const filteredStudents = useMemo(() => {
+            if (filter === 'All') return students;
+            return students.filter(s => filter === s.gender || filter === s.sClass);
+        }, [students, filter]);
+
+        const handleEdit = (student) => {
+            setEditingStudent(student);
+            setIsModalOpen(true);
+        };
+
+        const handleAdd = () => {
+            setEditingStudent(null);
+            setIsModalOpen(true);
+        };
+
+        const handleCloseModal = () => {
+            setIsModalOpen(false);
+            setEditingStudent(null);
+        };
+
+        const handleDelete = (id) => {
+            setDeletingId(id);
+            setDeleteModalOpen(true);
+        };
+
+        const confirmDelete = async () => {
+            if (deletingId) {
+                await deleteData(deletingId);
+                setDeleteModalOpen(false);
+                setDeletingId(null);
+            }
+        };
+
+        const classOptions = useMemo(() => {
+            const classes = students.map(s => s.sClass).filter(c => c);
+            return [...new Set(classes)].sort();
+        }, [students]);
+
+        return (
+            <div className="space-y-8">
+                <h1 className="text-4xl font-poppins-semibold text-charcoal">Students Management ({students.length})</h1>
+
+                {/* Controls & Filters */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0">
+                    <div className="flex space-x-2 overflow-x-auto pb-2">
+                        <FilterButton currentFilter={filter} setFilter={setFilter} value="All" label="All" />
+                        <FilterButton currentFilter={filter} setFilter={setFilter} value="Boy" label="Boys" />
+                        <FilterButton currentFilter={filter} setFilter={setFilter} value="Girl" label="Girls" />
+                        {classOptions.map(c => (
+                            <FilterButton key={c} currentFilter={filter} setFilter={setFilter} value={c} label={`Class ${c}`} />
+                        ))}
+                    </div>
+
+                    {(isAdmin || isStudentLoggedIn) && ( // Allow students to see the list
+                        <button onClick={handleAdd} className="btn-primary w-full sm:w-auto flex items-center justify-center" disabled={!isAdmin}>
+                            <IconPlus className="w-5 h-5 mr-2 stroke-2" /> {isAdmin ? 'Add Student' : 'View Only'}
+                        </button>
+                    )}
+                </div>
+
+                {/* Student List Table (Responsive) */}
+                <div className="overflow-x-auto bg-cream rounded-soft shadow-soft p-6 border border-gray-200 border-opacity-30">
+                    <table className="min-w-full divide-y divide-gray-200 divide-opacity-30">
+                        <thead className="bg-cream-light">
+                            <tr>
+                                <th className="px-4 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Name</th>
+                                <th className="px-4 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Class</th>
+                                <th className="px-4 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider hidden sm:table-cell">Roll No</th>
+                                <th className="px-4 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider hidden sm:table-cell">Gender</th>
+                                {isAdmin && <th className="px-4 py-4 text-right text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Actions</th>}
+                            </tr>
+                        </thead>
+                        <tbody className="bg-cream divide-y divide-gray-200 divide-opacity-30">
+                            {filteredStudents.length === 0 ? (
+                                <tr><td colSpan={5} className="py-6 text-center text-gray-600">No students found for this filter.</td></tr>
+                            ) : (
+                                filteredStudents.map(student => (
+                                    <tr key={student.id} className="hover:bg-cream-light transition duration-150">
+                                        <td className="px-4 py-4 whitespace-nowrap text-sm font-inter-medium text-charcoal">{student.name}</td>
+                                        <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-700">{student.sClass}</td>
+                                        <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-700 hidden sm:table-cell">{student.rollNumber}</td>
+                                        <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-700 hidden sm:table-cell">{student.gender}</td>
+                                        {isAdmin && (
+                                            <td className="px-4 py-4 whitespace-nowrap text-right text-sm font-medium space-x-3">
+                                                <button onClick={() => handleEdit(student)} className="text-sky hover:text-charcoal transition p-2 rounded-lg hover:bg-sky-light">
+                                                    <IconEdit className="w-5 h-5 stroke-2" />
+                                                </button>
+                                                <button onClick={() => handleDelete(student.id)} className="text-orange hover:text-charcoal transition p-2 rounded-lg hover:bg-peach-light">
+                                                    <IconTrash className="w-5 h-5 stroke-2" />
+                                                </button>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+
+                <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={editingStudent ? 'Edit Student' : 'Add New Student'}>
+                    <StudentForm student={editingStudent} onClose={handleCloseModal} />
+                </Modal>
+                <ConfirmationModal isOpen={deleteModalOpen} onClose={() => setDeleteModalOpen(false)} onConfirm={confirmDelete} itemType="Student" />
+            </div>
+        );
+    };
+
+    const AchievementsView = () => {
+        const [isModalOpen, setIsModalOpen] = useState(false);
+        const [editingAchievement, setEditingAchievement] = useState(null);
+        const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+        const [deletingId, setDeletingId] = useState(null);
+        const { deleteData } = crud('achievements');
+
+        const handleEdit = (achievement) => {
+            setEditingAchievement(achievement);
+            setIsModalOpen(true);
+        };
+
+        const handleAdd = () => {
+            setEditingAchievement(null);
+            setIsModalOpen(true);
+        };
+
+        const handleCloseModal = () => {
+            setIsModalOpen(false);
+            setEditingAchievement(null);
+        };
+
+        const handleDelete = (id) => {
+            setDeletingId(id);
+            setDeleteModalOpen(true);
+        };
+
+        const confirmDelete = async () => {
+            if (deletingId) {
+                await deleteData(deletingId);
+                setDeleteModalOpen(false);
+                setDeletingId(null);
+            }
+        };
+
+        return (
+            <div className="space-y-8">
+                <h1 className="text-4xl font-poppins-semibold text-charcoal">School Achievements ({achievements.length})</h1>
+
+                {isAdmin && (
+                    <div className="flex justify-end">
+                        <button onClick={handleAdd} className="btn-primary flex items-center">
+                            <IconPlus className="w-5 h-5 mr-2 stroke-2" /> Add Achievement
+                        </button>
+                    </div>
+                )}
+
+                {/* Achievement Cards - Using subtle gradient */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+                    {achievements.map(a => (
+                        <div key={a.id} className="bg-cream rounded-soft shadow-soft overflow-hidden flex flex-col hover:shadow-lg transition transform duration-300 border border-gray-200 border-opacity-30">
+                            {/* Card Header with Lavender/Sky Gradient */}
+                            <div className="relative h-40 w-full bg-gradient-to-br from-lavender to-sky">
+                                <img
+                                    src={a.imageUrl || "https://placehold.co/400x160/C7D2FE/0F172A?text=AWARD"}
+                                    alt={a.title}
+                                    className="w-full h-full object-cover mix-blend-multiply opacity-70"
+                                    onError={(e) => {
+                                        e.target.onerror = null;
+                                        e.target.src = "https://placehold.co/400x160/C7D2FE/0F172A?text=AWARD";
+                                    }}
+                                />
+                            </div>
+                            <div className="p-5 flex-grow">
+                                <h3 className="text-xl font-poppins-medium text-charcoal mb-2">{a.title}</h3>
+                                <p className="text-sm text-gray-700 line-clamp-3">{a.description}</p>
+                            </div>
+                            <div className="p-5 border-t border-gray-200 border-opacity-30 flex justify-between items-center text-sm text-gray-500">
+                                <span className="font-inter-regular">{a.date ? new Date(a.date.seconds * 1000).toLocaleDateString() : 'N/A'}</span>
+                                {isAdmin && (
+                                    <div className="flex space-x-3">
+                                        <button onClick={() => handleEdit(a)} className="text-sky hover:text-charcoal transition p-2 rounded-lg hover:bg-sky-light">
+                                            <IconEdit className="w-5 h-5 stroke-2" />
+                                        </button>
+                                        <button onClick={() => handleDelete(a.id)} className="text-orange hover:text-charcoal transition p-2 rounded-lg hover:bg-peach-light">
+                                            <IconTrash className="w-5 h-5 stroke-2" />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                    {achievements.length === 0 && (
+                        <div className="col-span-full text-center py-10 text-gray-600 bg-cream rounded-soft shadow-soft">No achievements recorded yet.</div>
+                    )}
+                </div>
+
+                <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={editingAchievement ? 'Edit Achievement' : 'Add New Achievement'}>
+                    <AchievementForm achievement={editingAchievement} onClose={handleCloseModal} />
+                </Modal>
+                <ConfirmationModal isOpen={deleteModalOpen} onClose={() => setDeleteModalOpen(false)} onConfirm={confirmDelete} itemType="Achievement" />
+            </div>
+        );
+    };
+
+    const NoticesView = () => {
+        const [isModalOpen, setIsModalOpen] = useState(false);
+        const [editingNotice, setEditingNotice] = useState(null);
+        const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+        const [deletingId, setDeletingId] = useState(null);
+        const { deleteData } = crud('notices');
+
+        const handleEdit = (notice) => {
+            setEditingNotice(notice);
+            setIsModalOpen(true);
+        };
+
+        const handleAdd = () => {
+            setEditingNotice(null);
+            setIsModalOpen(true);
+        };
+
+        const handleCloseModal = () => {
+            setIsModalOpen(false);
+            setEditingNotice(null);
+        };
+
+        const handleDelete = (id) => {
+            setDeletingId(id);
+            setDeleteModalOpen(true);
+        };
+
+        const confirmDelete = async () => {
+            if (deletingId) {
+                await deleteData(deletingId);
+                setDeleteModalOpen(false);
+                setDeletingId(null);
+            }
+        };
+
+        return (
+            <div className="space-y-8">
+                <h1 className="text-4xl font-poppins-semibold text-charcoal">School Notice Board ({notices.length})</h1>
+
+                {isAdmin && (
+                    <div className="flex justify-end">
+                        <button onClick={handleAdd} className="btn-primary flex items-center">
+                            <IconPlus className="w-5 h-5 mr-2 stroke-2" /> Add Notice
+                        </button>
+                    </div>
+                )}
+
+                {/* Notices List */}
+                <div className="bg-cream rounded-soft shadow-soft divide-y divide-gray-200 divide-opacity-30 border border-gray-200 border-opacity-30">
+                    {notices.length === 0 ? (
+                        <div className="p-6 text-center text-gray-600">No notices posted yet.</div>
+                    ) : (
+                        notices.map(n => (
+                            <div key={n.id} className="p-6 hover:bg-cream-light transition duration-150 flex justify-between items-start space-x-6">
+                                <div>
+                                    <h3 className="text-2xl font-poppins-semibold text-charcoal">{n.title}</h3>
+                                    <p className="mt-2 text-gray-700 whitespace-pre-wrap font-inter-regular">{n.description}</p>
+                                    <span className="text-sm text-gray-500 mt-3 block font-inter-regular">
+                                        Posted: {n.date ? new Date(n.date.seconds * 1000).toLocaleString() : 'Loading...'}
+                                    </span>
+                                </div>
+                                {isAdmin && (
+                                    <div className="flex-shrink-0 flex space-x-3 mt-1">
+                                        <button onClick={() => handleEdit(n)} className="text-sky hover:text-charcoal transition p-2 rounded-lg hover:bg-sky-light">
+                                            <IconEdit className="w-5 h-5 stroke-2" />
+                                        </button>
+                                        <button onClick={() => handleDelete(n.id)} className="text-orange hover:text-charcoal transition p-2 rounded-lg hover:bg-peach-light">
+                                            <IconTrash className="w-5 h-5 stroke-2" />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        ))
+                    )}
+                </div>
+
+                <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={editingNotice ? 'Edit Notice' : 'Add New Notice'}>
+                    <NoticeForm notice={editingNotice} onClose={handleCloseModal} />
+                </Modal>
+                <ConfirmationModal isOpen={deleteModalOpen} onClose={() => setDeleteModalOpen(false)} onConfirm={confirmDelete} itemType="Notice" />
+            </div>
+        );
+    };
+
+    const PollingPanel = () => {
+        const [isModalOpen, setIsModalOpen] = useState(false);
+        const [question, setQuestion] = useState('');
+        const [optionsText, setOptionsText] = useState(''); // Comma separated string
+        const { deleteData } = crud('poll');
+
+        const pollRef = db ? doc(db, `artifacts/${appId}/public/data/poll/current`) : null;
+
+        const handleCreatePoll = async (e) => {
+            e.preventDefault();
+            if (!pollRef) return;
+            setLoading(true);
+            try {
+                const options = optionsText.split(',').map(text => ({
+                    id: crypto.randomUUID(),
+                    text: text.trim(),
+                    votes: 0
+                })).filter(o => o.text);
+
+                if (options.length < 2) {
+                    setError("Please provide at least two comma-separated options.");
+                    setLoading(false);
+                    return;
+                }
+
+                await setDoc(pollRef, { question, options, timestamp: serverTimestamp() });
+                setLoading(false);
+                setIsModalOpen(false);
+                setQuestion('');
+                setOptionsText('');
+            } catch (e) {
+                console.error("Error creating poll:", e);
+                setError("Failed to create poll.");
+                setLoading(false);
+            }
+        };
+
+        const handleVote = async (optionId) => {
+            if (!poll || !pollRef) return;
+
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const docSnapshot = await transaction.get(pollRef);
+                    if (!docSnapshot.exists()) {
+                        throw "Poll does not exist!";
+                    }
+
+                    const currentPoll = docSnapshot.data();
+                    const newOptions = currentPoll.options.map(opt =>
+                        opt.id === optionId ? { ...opt, votes: opt.votes + 1 } : opt
+                    );
+
+                    transaction.update(pollRef, { options: newOptions });
+                });
+            } catch (e) {
+                console.error("Transaction failed (Vote):", e);
+                setError("Failed to submit vote. Please try again.");
+            }
+        };
+
+        const handleResetPoll = async () => {
+            if (!pollRef) return;
+            setLoading(true);
+            try {
+                await deleteDoc(pollRef); // Use deleteDoc directly on the doc reference
+                setLoading(false);
+            } catch (e) {
+                console.error("Error resetting poll:", e);
+                setError("Failed to reset poll.");
+                setLoading(false);
+            }
+        };
+
+        const totalVotes = poll ? poll.options.reduce((sum, opt) => sum + opt.votes, 0) : 0;
+
+        return (
+            <div className="space-y-8">
+                <h1 className="text-4xl font-poppins-semibold text-charcoal">Polling Panel</h1>
+
+                {isAdmin && poll && (
+                    <div className="flex justify-between items-center p-4 rounded-soft shadow-soft bg-peach-light border border-peach border-opacity-30">
+                        <p className="font-inter-medium text-orange">Current poll active.</p>
+                        <button onClick={handleResetPoll} className="btn-danger flex items-center" disabled={loading}>
+                            {loading ? 'Resetting...' : 'Reset Poll'}
+                        </button>
+                    </div>
+                )}
+
+                {!poll && isAdmin && (
+                    <div className="text-center bg-cream p-8 rounded-soft shadow-soft border border-gray-200 border-opacity-30">
+                        <p className="text-gray-700 mb-4 font-inter-regular">No active poll. Create one now!</p>
+                        <button onClick={() => setIsModalOpen(true)} className="btn-primary flex items-center mx-auto">
+                            <IconPlus className="w-5 h-5 mr-2 stroke-2" /> Create New Poll
+                        </button>
+                    </div>
+                )}
+                
+                {poll && (
+                    <div className="bg-cream p-6 rounded-soft shadow-soft space-y-6 border border-gray-200 border-opacity-30">
+                        <h2 className="text-3xl font-poppins-semibold text-charcoal">{poll.question}</h2>
+                        <p className="text-sm text-gray-600 font-inter-regular">{totalVotes} Total Votes</p>
+
+                        <div className="space-y-4">
+                            {poll.options.map((opt) => {
+                                const percentage = totalVotes > 0 ? (opt.votes / totalVotes) * 100 : 0;
+                                return (
+                                    <div key={opt.id} className="relative group">
+                                        <button
+                                            onClick={() => handleVote(opt.id)}
+                                            disabled={isAdmin} // Disable voting if admin is logged in
+                                            className="w-full text-left py-4 px-6 bg-sky-light rounded-soft border-2 border-sky-light hover:bg-sky-lighter transition duration-300 relative overflow-hidden disabled:opacity-75 disabled:cursor-not-allowed text-charcoal font-inter-medium"
+                                        >
+                                            <div
+                                                style={{ width: `${percentage}%` }}
+                                                className="absolute inset-0 bg-sky-lightest opacity-80 transition-all duration-500 rounded-l-soft"
+                                            ></div>
+                                            <span className="relative z-10">{opt.text}</span>
+                                            <span className="relative z-10 float-right font-poppins-medium text-sky-dark">{opt.votes} Votes ({percentage.toFixed(1)}%)</span>
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+
+                <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Create New Poll">
+                    <form onSubmit={handleCreatePoll} className="space-y-4">
+                        <Input label="Poll Question" value={question} onChange={setQuestion} required />
+                        <Textarea label="Options (Comma Separated)" value={optionsText} onChange={setOptionsText} required placeholder="e.g., Math, Science, Arts, Sports" />
+                        <div className="flex justify-end space-x-4 pt-4">
+                            <button type="button" onClick={() => setIsModalOpen(false)} className="btn-secondary">Cancel</button>
+                            <button type="submit" className="btn-primary" disabled={loading || !question || !optionsText}>
+                                {loading ? 'Creating...' : 'Create Poll'}
+                            </button>
+                        </div>
+                    </form>
+                </Modal>
+            </div>
+        );
+    };
+    
+    // --- NEW: Student Credential Manager (Admin Only) ---
+    const StudentCredentialManager = () => {
+        const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+        const [username, setUsername] = useState('');
+        const [password, setPassword] = useState('');
+        const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+        const [deletingId, setDeletingId] = useState(null);
+        const { addData, deleteData } = crud('student_credentials');
+
+        const handleAddCredential = async (e) => {
+            e.preventDefault();
+            if (studentCredentials.some(c => c.username === username)) {
+                setError('Username already exists.');
+                return;
+            }
+            const success = await addData({ username, password });
+            if (success) {
+                setUsername('');
+                setPassword('');
+                setIsAddModalOpen(false);
+            }
+        };
+
+        const handleDelete = (id) => {
+            setDeletingId(id);
+            setDeleteModalOpen(true);
+        };
+
+        const confirmDelete = async () => {
+            if (deletingId) {
+                await deleteData(deletingId);
+                setDeleteModalOpen(false);
+                setDeletingId(null);
+            }
+        };
+
+        return (
+            <div className="space-y-8">
+                <div className="flex justify-between items-center">
+                    <h1 className="text-4xl font-poppins-semibold text-charcoal">Student Access Management ({studentCredentials.length})</h1>
+                    <button onClick={() => setIsAddModalOpen(true)} className="btn-primary flex items-center">
+                        <IconPlus className="w-5 h-5 mr-2 stroke-2" /> Create Login
+                    </button>
+                </div>
+
+                {/* List of Credentials */}
+                <div className="bg-cream rounded-soft shadow-soft divide-y divide-gray-200 divide-opacity-30 border border-gray-200 border-opacity-30 overflow-x-auto">
+                    <table className="min-w-full">
+                        <thead className="bg-cream-light">
+                            <tr>
+                                <th className="px-6 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Username</th>
+                                <th className="px-6 py-4 text-left text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Password</th>
+                                <th className="px-6 py-4 text-right text-sm font-poppins-medium text-gray-700 uppercase tracking-wider">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-cream divide-y divide-gray-200 divide-opacity-30">
+                            {studentCredentials.length === 0 ? (
+                                <tr><td colSpan={3} className="py-6 text-center text-gray-600">No student logins created yet.</td></tr>
+                            ) : (
+                                studentCredentials.map(cred => (
+                                    <tr key={cred.id} className="hover:bg-cream-light transition duration-150">
+                                        <td className="px-6 py-4 whitespace-nowrap text-base font-inter-medium text-charcoal">{cred.username}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-mono">{cred.password}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                            <button onClick={() => handleDelete(cred.id)} className="text-orange hover:text-charcoal transition p-2 rounded-lg hover:bg-peach-light">
+                                                <IconTrash className="w-5 h-5 stroke-2" />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+
+                <Modal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} title="Create New Student Login">
+                    <form onSubmit={handleAddCredential} className="space-y-4">
+                        <Input label="Username (Unique)" value={username} onChange={setUsername} required />
+                        <Input label="Password" type="password" value={password} onChange={setPassword} required />
+                        <div className="flex justify-end space-x-4 pt-4">
+                            <button type="button" onClick={() => setIsAddModalOpen(false)} className="btn-secondary">Cancel</button>
+                            <button type="submit" className="btn-primary" disabled={loading || !username || !password}>
+                                {loading ? 'Creating...' : 'Create Login'}
+                            </button>
+                        </div>
+                    </form>
+                </Modal>
+                <ConfirmationModal isOpen={deleteModalOpen} onClose={() => setDeleteModalOpen(false)} onConfirm={confirmDelete} itemType="Student Login" />
+            </div>
+        );
+    };
+
+
+    const AdminPanel = () => {
+        const [loginEmail, setLoginEmail] = useState('');
+        const [loginPassword, setLoginPassword] = useState('');
+
+        if (!isAdmin) {
+            return (
+                <div className="max-w-md mx-auto bg-cream p-10 rounded-soft shadow-soft mt-10 border border-gray-200 border-opacity-30">
+                    <h2 className="text-3xl font-poppins-semibold text-charcoal mb-8 text-center">Admin Login</h2>
+                    {error && <p className="text-red-700 bg-red-100 p-3 rounded-xl mb-4 text-sm font-inter-regular">{error}</p>}
+                    <form onSubmit={(e) => { e.preventDefault(); handleAdminLogin(loginEmail, loginPassword); }} className="space-y-6">
+                        <Input label="Email" type="email" value={loginEmail} onChange={setLoginEmail} required />
+                        <Input label="Password" type="password" value={loginPassword} onChange={setLoginPassword} required />
+                        <button type="submit" className="btn-primary w-full mt-6">Login as Admin</button>
+                    </form>
+                </div>
+            );
+        }
+
+        // Admin Panel Content (Quick Actions)
+        const AdminActionCard = ({ title, icon, view }) => (
+            <button
+                onClick={() => setCurrentView(view)}
+                className="flex flex-col items-center justify-center p-8 bg-cream rounded-soft shadow-soft hover:shadow-lg transition transform duration-300 border-b-4 border-lavender h-40 text-charcoal"
+            >
+                {icon({ className: 'w-10 h-10 mb-3 stroke-2 text-lavender' })}
+                <span className="text-lg font-poppins-medium text-charcoal">{title}</span>
+            </button>
+        );
+        
+        if (currentView === 'Manage Student Logins') {
+            return <StudentCredentialManager />;
+        }
+
+        return (
+            <div className="space-y-8">
+                <div className="flex justify-between items-center">
+                    <h1 className="text-4xl font-poppins-semibold text-charcoal">Admin Panel Control</h1>
+                    <button onClick={handleAdminLogout} className="btn-danger-soft flex items-center transition">
+                        <IconLogOut className="w-5 h-5 mr-1 stroke-2" /> Logout
+                    </button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                    <AdminActionCard title="Manage Students" icon={IconUsers} view="Students" />
+                    <AdminActionCard title="Manage Notices" icon={IconBell} view="Notice Board" />
+                    <AdminActionCard title="Manage Achievements" icon={IconStar} view="Achievements" />
+                    <AdminActionCard title="Manage Polls" icon={IconBarChart} view="Polling Panel" />
+                    <AdminActionCard title="Manage Student Logins" icon={IconKey} view="Manage Student Logins" />
+                </div>
+
+                <div className="bg-cream p-6 rounded-soft shadow-soft border-l-4 border-orange border-opacity-80">
+                    <h2 className="text-xl font-poppins-medium text-orange mb-3">System Information</h2>
+                    <p className="text-sm text-gray-700 font-inter-regular">App ID: <span className="font-mono bg-cream-light p-1 rounded-md text-xs">{appId}</span></p>
+                    <p className="text-sm text-gray-700 font-inter-regular">User ID: <span className="font-mono bg-cream-light p-1 rounded-md text-xs">{userId || 'N/A'}</span></p>
+                    <p className="text-sm text-gray-700 font-inter-regular">Data Location: artifacts/{appId}/public/data/... (Public and deletable by admin)</p>
+                </div>
+            </div>
+        );
+    };
+    
+    // --- NEW: Student Login Form ---
+    const StudentLoginForm = () => {
+        const [username, setUsername] = useState('');
+        const [password, setPassword] = useState('');
+        
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-cream p-6">
+                <div className="max-w-md w-full bg-cream p-10 rounded-soft shadow-soft space-y-8 border-t-8 border-orange">
+                    <div className="text-center">
+                        <div className="w-16 h-16 bg-orange rounded-3xl flex items-center justify-center text-charcoal font-poppins-semibold text-2xl mx-auto mb-4">{SCHOOL_ACRONYM}</div>
+                        <h2 className="text-3xl font-poppins-semibold text-charcoal">
+                            Welcome to {SHORT_SCHOOL_NAME}
+                        </h2>
+                        <p className="mt-2 text-sm text-gray-600 font-inter-regular">Sign in to access the Student Dashboard</p>
+                    </div>
+
+                    {error && <p className="text-red-700 bg-red-100 p-3 rounded-lg text-sm font-inter-regular">{error}</p>}
+                    
+                    <form onSubmit={(e) => { e.preventDefault(); handleStudentLogin(username, password); }} className="space-y-4">
+                        <Input label="Username" value={username} onChange={setUsername} required />
+                        <Input label="Password" type="password" value={password} onChange={setPassword} required />
+                        <button type="submit" className="btn-primary w-full flex items-center justify-center mt-6">
+                            <IconLock className="w-5 h-5 mr-2 stroke-2 text-charcoal" /> Student Login
+                        </button>
+                    </form>
+
+                    <div className="text-center pt-6 border-t border-gray-200 border-opacity-30">
+                        <button 
+                            onClick={() => setCurrentView('Admin Panel')} 
+                            className="text-sm text-gray-600 hover:text-orange transition font-inter-medium flex items-center mx-auto"
+                        >
+                            <IconSettings className="w-4 h-4 mr-1 stroke-2"/> Administrator Access
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // --- Layout Components ---
+
+    const Sidebar = ({ currentView, setCurrentView, isAdmin, isStudentLoggedIn, handleStudentLogout, handleAdminLogout }) => {
+        // Only show student-level pages to logged-in students or the admin
+        const navItems = [
+            { name: 'Dashboard', icon: IconHome, visible: isStudentLoggedIn || isAdmin },
+            { name: 'Students', icon: IconUsers, visible: isStudentLoggedIn || isAdmin },
+            { name: 'Achievements', icon: IconStar, visible: isStudentLoggedIn || isAdmin },
+            { name: 'Notice Board', icon: IconBell, visible: isStudentLoggedIn || isAdmin },
+            { name: 'Polling Panel', icon: IconBarChart, visible: isStudentLoggedIn || isAdmin },
+        ].filter(item => item.visible);
+
+        return (
+            <div className="w-64 bg-cream border-r border-gray-200 border-opacity-30 fixed h-full z-40 transition-all duration-300 hidden md:block shadow-soft">
+                <div className="p-6 flex items-center space-x-3 border-b border-gray-200 border-opacity-30">
+                    <div className="w-10 h-10 bg-orange rounded-xl flex items-center justify-center text-charcoal font-poppins-semibold text-lg">{SCHOOL_ACRONYM}</div>
+                    <span className="text-lg font-poppins-semibold text-charcoal leading-tight">{SHORT_SCHOOL_NAME}</span>
+                </div>
+                <nav className="p-4 space-y-2">
+                    {navItems.map(item => (
+                        <SidebarLink key={item.name} name={item.name} icon={item.icon} currentView={currentView} setCurrentView={setCurrentView} />
+                    ))}
+                    <div className="pt-4 border-t border-gray-200 border-opacity-30 mt-4">
+                        <SidebarLink name="Admin Panel" icon={IconSettings} currentView={currentView} setCurrentView={setCurrentView} />
+                    </div>
+                   
+                </nav>
+                <div className="absolute bottom-6 left-0 w-full px-4">
+                    {isAdmin ? (
+                        <button onClick={handleAdminLogout} className="btn-logout-soft w-full">
+                            <IconLogOut className="w-5 h-5 mr-3 stroke-2"/> Admin Logout
+                        </button>
+                    ) : isStudentLoggedIn ? (
+                         <button onClick={handleStudentLogout} className="btn-logout-soft w-full">
+                            <IconLogOut className="w-5 h-5 mr-3 stroke-2"/> Student Logout
+                        </button>
+                    ) : (
+                        <button onClick={() => setCurrentView('Admin Panel')} className="w-full flex items-center p-3 text-sm font-inter-medium text-gray-600 bg-cream-light rounded-xl hover:bg-peach-light transition">
+                            <IconSettings className="w-5 h-5 mr-3 stroke-2"/> Admin Login
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    };
+
+    const MobileHeader = ({ currentView, setCurrentView, isAdmin, isStudentLoggedIn, handleStudentLogout, handleAdminLogout }) => {
+        const navItems = [
+            { name: 'Dashboard', icon: IconHome, auth: true },
+            { name: 'Students', icon: IconUsers, auth: true },
+            { name: 'Achievements', icon: IconStar, auth: true },
+            { name: 'Notice Board', icon: IconBell, auth: true },
+            { name: 'Polling Panel', icon: IconBarChart, auth: true },
+            { name: 'Admin Panel', icon: IconSettings, auth: false },
+        ];
+
+        const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+        const handleNav = (view) => {
+            setCurrentView(view);
+            setIsMenuOpen(false);
+        };
+
+        const availableNavItems = navItems.filter(item => {
+            if (item.auth && !isStudentLoggedIn && !isAdmin) return false;
+            return true;
+        });
+
+        return (
+            <header className="md:hidden bg-cream shadow-soft p-4 sticky top-0 z-50 border-b border-gray-200 border-opacity-30">
+                <div className="flex justify-between items-center">
+                    <div className="flex items-center space-x-2">
+                        <div className="w-8 h-8 bg-orange rounded-lg flex items-center justify-center text-charcoal font-poppins-semibold text-lg">{SCHOOL_ACRONYM}</div>
+                        <span className="text-xl font-poppins-semibold text-charcoal">{currentView}</span>
+                    </div>
+                    <button onClick={() => setIsMenuOpen(!isMenuOpen)} className="text-charcoal hover:text-orange p-1 rounded-lg transition">
+                        <svg className="w-7 h-7 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={isMenuOpen ? "M6 18L18 6M6 6l12 12" : "M4 6h16M4 12h16m-7 6h7"}></path></svg>
+                    </button>
+                </div>
+                {isMenuOpen && (
+                    <nav className="mt-4 border-t border-gray-200 border-opacity-30 pt-4 space-y-1">
+                        {availableNavItems.map(item => (
+                            <button
+                                key={item.name}
+                                onClick={() => handleNav(item.name)}
+                                className={`w-full text-left flex items-center p-3 rounded-xl transition font-inter-medium ${currentView === item.name ? 'bg-peach-light text-charcoal font-inter-medium shadow-sm' : 'text-gray-700 hover:bg-cream-light'}`}
+                            >
+                                <item.icon className="w-5 h-5 mr-3 stroke-2" />
+                                {item.name}
+                            </button>
+                        ))}
+                        <div className="pt-4 border-t border-gray-200 border-opacity-30 mt-4">
+                            {isAdmin ? (
+                                <button onClick={handleAdminLogout} className="btn-logout-soft w-full">
+                                    <IconLogOut className="w-5 h-5 mr-3 stroke-2"/> Admin Logout
+                                </button>
+                            ) : isStudentLoggedIn ? (
+                                <button onClick={handleStudentLogout} className="btn-logout-soft w-full">
+                                    <IconLogOut className="w-5 h-5 mr-3 stroke-2"/> Student Logout
+                                </button>
+                            ) : (
+                                <button onClick={() => handleNav('Admin Panel')} className="w-full flex items-center p-3 text-sm font-inter-medium text-gray-600 bg-cream-light rounded-xl hover:bg-peach-light transition">
+                                    <IconSettings className="w-5 h-5 mr-3 stroke-2"/> Admin Login
+                                </button>
+                            )}
+                        </div>
+                    </nav>
+                )}
+            </header>
+        );
+    };
+
+
+    const renderView = () => {
+        if (!isAdmin && !isStudentLoggedIn) {
+            // Show login screen if neither admin nor student is authenticated
+            if (currentView === 'Admin Panel') {
+                return <AdminPanel />;
+            }
+            return <StudentLoginForm />;
+        }
+        
+        // Show actual content if authenticated
+        switch (currentView) {
+            case 'Students': return <StudentsView />;
+            case 'Achievements': return <AchievementsView />;
+            case 'Notice Board': return <NoticesView />;
+            case 'Polling Panel': return <PollingPanel />;
+            case 'Admin Panel': 
+            case 'Manage Student Logins':
+                // AdminPanel component handles internal switching to StudentCredentialManager
+                return <AdminPanel />; 
+            case 'Dashboard':
+            default: return <DashboardView />;
+        }
+    };
+
+
+    // --- Shared Small Components ---
+
+    const StatCard = ({ icon, title, value, color, textColor }) => (
+        <div className={`bg-cream rounded-soft shadow-soft p-6 flex items-center space-x-4 border-l-4 border-opacity-80 transition hover:scale-[1.03] duration-300`} style={{ borderColor: `var(--color-${color.replace('bg-', '')})` }}>
+            <div className={`p-3 rounded-xl ${color}-light text-charcoal border border-gray-200 border-opacity-30`}>
+                {React.cloneElement(icon, { className: `${icon.props.className} ${textColor}` })}
+            </div>
+            <div>
+                <p className="text-sm font-inter-medium text-gray-600">{title}</p>
+                <p className="text-3xl font-poppins-semibold text-charcoal mt-1">{value}</p>
+            </div>
+        </div>
+    );
+
+    const SidebarLink = ({ name, icon: Icon, currentView, setCurrentView }) => {
+        const isActive = currentView === name;
+        return (
+            <button
+                onClick={() => setCurrentView(name)}
+                className={`w-full text-left flex items-center p-4 rounded-xl transition duration-150 font-inter-medium ${
+                    isActive
+                        ? 'bg-peach-light text-charcoal font-poppins-medium shadow-md'
+                        : 'text-gray-600 hover:bg-cream-light hover:text-charcoal'
+                }`}
+            >
+                <Icon className="w-5 h-5 mr-3 stroke-2" />
+                {name}
+            </button>
+        );
+    };
+
+    const DataPanel = ({ title, view, data, renderItem }) => (
+        <div className="bg-cream rounded-soft shadow-soft flex flex-col border border-gray-200 border-opacity-30">
+            <div className="flex justify-between items-center p-6 border-b border-gray-200 border-opacity-30">
+                <h2 className="text-2xl font-poppins-semibold text-charcoal">{title}</h2>
+                <button onClick={() => setCurrentView(view)} className="text-sm font-inter-medium text-orange hover:text-charcoal transition">
+                    View All
+                </button>
+            </div>
+            <div className="divide-y divide-gray-100 divide-opacity-30 flex-grow">
+                {data.length > 0 ? (
+                    data.map(renderItem)
+                ) : (
+                    <p className="p-6 text-center text-gray-600 font-inter-regular">No data available.</p>
+                )}
+            </div>
+        </div>
+    );
+
+    const FilterButton = ({ currentFilter, setFilter, value, label }) => (
+        <button
+            onClick={() => setFilter(value)}
+            className={`px-4 py-2 text-sm rounded-full transition duration-150 flex-shrink-0 font-inter-medium ${
+                currentFilter === value
+                    ? 'bg-orange text-cream shadow-md'
+                    : 'bg-cream-light text-gray-700 hover:bg-peach-light'
+            }`}
+        >
+            {label}
+        </button>
+    );
+
+    const Input = ({ label, value, onChange, type = 'text', required = false, placeholder = '' }) => (
+        <div>
+            <label className="block text-sm font-inter-medium text-charcoal mb-2">{label}{required && <span className="text-red-500 ml-1">*</span>}</label>
+            <input
+                type={type}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                required={required}
+                placeholder={placeholder}
+                className="w-full px-4 py-3 border border-gray-300 border-opacity-50 rounded-xl shadow-sm focus:ring-orange focus:border-orange bg-cream-light transition font-inter-regular"
+            />
+        </div>
+    );
+
+    const Textarea = ({ label, value, onChange, required = false, placeholder = '' }) => (
+        <div>
+            <label className="block text-sm font-inter-medium text-charcoal mb-2">{label}{required && <span className="text-red-500 ml-1">*</span>}</label>
+            <textarea
+                rows="4"
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                required={required}
+                placeholder={placeholder}
+                className="w-full px-4 py-3 border border-gray-300 border-opacity-50 rounded-xl shadow-sm focus:ring-orange focus:border-orange bg-cream-light transition font-inter-regular"
+            />
+        </div>
+    );
+
+    const Select = ({ label, value, onChange, options, required = false }) => (
+        <div>
+            <label className="block text-sm font-inter-medium text-charcoal mb-2">{label}{required && <span className="text-red-500 ml-1">*</span>}</label>
+            <select
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                required={required}
+                className="w-full px-4 py-3 border border-gray-300 border-opacity-50 rounded-xl shadow-sm focus:ring-orange focus:border-orange bg-cream-light transition font-inter-regular appearance-none"
+            >
+                {options.map(opt => (
+                    <option key={opt} value={opt}>{opt}</option>
+                ))}
+            </select>
+        </div>
+    );
+
+
+    // --- Main Render ---
+
+    // Inject Google Fonts and Custom CSS
+    return (
+        <div className="min-h-screen bg-cream flex font-sans">
+            <head>
+                <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
+            </head>
+            <style jsx="true">{`
+                /* --- AESTHETIC THEME VARIABLES --- */
+                :root {
+                    /* Pastel Colors */
+                    --color-cream: #FFF7ED; /* Soft Cream White */
+                    --color-cream-light: #FFFAE9; /* Lighter Cream for hover/secondary background */
+                    --color-peach: #FEC89A; /* Warm Peach */
+                    --color-peach-light: #FFDFBF; /* Lighter Peach */
+                    --color-orange: #F8A05D; /* Smooth Orange (Primary/Accent) */
+                    --color-sky: #BEE3F8; /* Light Sky Blue */
+                    --color-sky-light: #D4F0FF; /* Lighter Sky Blue */
+                    --color-sky-lightest: #E8F7FF; /* Very Light Sky Blue */
+                    --color-sky-dark: #6CAADF; /* Darker Sky Blue */
+                    --color-mint: #A7F3D0; /* Mint Green */
+                    --color-lavender: #C7D2FE; /* Lavender Purple */
+                    --color-charcoal: #0F172A; /* Deep Charcoal Text */
+                    
+                    /* UI Aesthetics */
+                    --radius-soft: 24px; /* 1.5rem / 24px */
+                    --shadow-soft: 0 15px 40px rgba(15, 23, 42, 0.08); /* Soft, blurred shadow */
+                }
+
+                /* Typography */
+                .font-poppins-semibold { font-family: 'Poppins', sans-serif; font-weight: 600; }
+                .font-poppins-medium { font-family: 'Poppins', sans-serif; font-weight: 500; }
+                .font-inter-medium { font-family: 'Inter', sans-serif; font-weight: 500; }
+                .font-inter-regular { font-family: 'Inter', sans-serif; font-weight: 400; }
+                .font-sans { font-family: 'Inter', sans-serif; }
+                
+                /* Tailwind Class Mappings (for convenience) */
+                .bg-cream { background-color: var(--color-cream); }
+                .bg-cream-light { background-color: var(--color-cream-light); }
+                .text-charcoal { color: var(--color-charcoal); }
+                .text-peach { color: var(--color-peach); }
+                .text-orange { color: var(--color-orange); }
+                .text-sky { color: var(--color-sky-dark); }
+                .text-mint { color: var(--color-mint); }
+                .text-lavender { color: var(--color-lavender); }
+                .shadow-soft { box-shadow: var(--shadow-soft); }
+                .rounded-soft { border-radius: var(--radius-soft); }
+
+                /* Component Styling */
+
+                /* Primary Button (Smooth Orange) */
+                .btn-primary {
+                    @apply px-6 py-3 font-poppins-medium rounded-soft shadow-soft transition transform duration-200 active:scale-[0.98];
+                    background-color: var(--color-orange);
+                    color: var(--color-charcoal);
+                    border: 1px solid rgba(15, 23, 42, 0.1);
+                    box-shadow: 0 8px 15px rgba(248, 160, 93, 0.3);
+                }
+                .btn-primary:hover {
+                    background-color: var(--color-peach);
+                    box-shadow: 0 10px 20px rgba(254, 200, 154, 0.5);
+                }
+
+                /* Secondary Button (Cream Light) */
+                .btn-secondary {
+                    @apply px-6 py-3 font-inter-medium rounded-xl transition transform duration-150 active:scale-[0.98];
+                    background-color: var(--color-cream-light);
+                    color: var(--color-charcoal);
+                    border: 1px solid rgba(15, 23, 42, 0.1);
+                }
+                .btn-secondary:hover {
+                    background-color: var(--color-peach-light);
+                }
+
+                /* Danger Button (Soft Red/Charcoal) */
+                .btn-danger {
+                    @apply px-6 py-3 font-inter-medium rounded-xl transition transform duration-150 active:scale-[0.98];
+                    background-color: #EF4444; /* Tailwind red */
+                    color: white;
+                    box-shadow: 0 4px 10px rgba(239, 68, 68, 0.2);
+                }
+                .btn-danger:hover {
+                    background-color: #DC2626;
+                }
+
+                /* Soft Logout Button */
+                .btn-logout-soft {
+                    @apply w-full flex items-center p-3 text-sm font-inter-medium rounded-xl hover:bg-red-100 transition;
+                    color: #EF4444; /* Tailwind red */
+                    background-color: rgba(239, 68, 68, 0.1);
+                }
+            `}</style>
+
+            <Sidebar
+                currentView={currentView}
+                setCurrentView={setCurrentView}
+                isAdmin={isAdmin}
+                isStudentLoggedIn={isStudentLoggedIn}
+                handleAdminLogout={handleAdminLogout}
+                handleStudentLogout={handleStudentLogout}
+            />
+
+            <div className="flex-1 md:ml-64">
+                <MobileHeader
+                    currentView={currentView}
+                    setCurrentView={setCurrentView}
+                    isAdmin={isAdmin}
+                    isStudentLoggedIn={isStudentLoggedIn}
+                    handleAdminLogout={handleAdminLogout}
+                    handleStudentLogout={handleStudentLogout}
+                />
+                <main className="p-4 sm:p-8 lg:p-10">
+                    {error && (
+                        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-xl relative mb-8 shadow-md font-inter-regular" role="alert">
+                            <span className="block sm:inline">{error}</span>
+                            <button onClick={() => setError(null)} className="absolute top-0 bottom-0 right-0 px-4 py-3">
+                                <IconX className="w-4 h-4" />
+                            </button>
+                        </div>
+                    )}
+                    {renderView()}
+                </main>
+            </div>
+        </div>
+    );
+};
+
+export default App;
+
